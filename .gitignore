@@ -1,0 +1,26 @@
+# 构建产物与打包
+*.exe
+_build/
+_永久备份/
+dist/
+build/__pycache__/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 本地配置 / 个人一次性脚本（不入库）
+config.ini
+tools/audit_tools.py
+tools/clean_home_20261018.py
+tools/clean_tools_20261018.py
+tools/_home_scan.md
+tools/docstrings.json
+tools/docstrings2.json
+tools/add_docstrings.py
+tools/check_note_links.py
+启动开发版.bat
+
+tools/scan_home.py
+README.txt
