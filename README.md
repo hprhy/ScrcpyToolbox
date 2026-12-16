@@ -1,3 +1,4 @@
+以下都为AI写的，目前我使用的手机为小米手机，建议小米手机优先使用。
 # Scrcpy 投屏工具箱（Windows 中文图形界面）
 
 基于开源 [scrcpy](https://github.com/Genymobile/scrcpy) 5.0.1 内核的中文桌面版投屏工具，PySide6 编写，单文件打包。
