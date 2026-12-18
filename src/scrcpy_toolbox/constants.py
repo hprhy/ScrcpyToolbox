@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.7.2"
 
 # 内核探测候选（按顺序尝试）
 KERNEL_CANDIDATES: list[str] = [
@@ -87,6 +87,11 @@ SHORTCUT_HELP = """\
 """
 
 CHANGELOG = r"""\
+●1.7.2 新增接打电话功能
+- 投屏页电池卡片下方新增「通话」行：显示状态（空闲 / 来电号码 / 通话中）
+- 接听、挂断按钮（KEYCODE_CALL / KEYCODE_ENDCALL）；号码输入框 + 拨打按钮（直接拨出）
+- 每 2 秒刷新通话状态；不依赖投屏窗口聚焦
+
 ●1.7.1 电池信息改成带框卡片
 - 电池卡片移到媒体控制条下方：电量进度条 + 百分比 + 充电功率 + 温度
 - 新增「刷新」按钮：立即读一次；自动刷新仍是每 5 秒一次

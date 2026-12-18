@@ -194,6 +194,36 @@ QPushButton#accentBtn:hover {
     border-color: #EDC3CF;
 }
 
+QFrame#callBox {
+    background: #F7F8FB;
+    border: 1px solid #E1E4EE;
+    border-radius: 10px;
+}
+
+QPushButton#callAnswer {
+    background: #E8F6EE;
+    border: 1px solid #BFE3CE;
+    border-radius: 8px;
+    color: #1E7B45;
+    padding: 0;
+}
+
+QPushButton#callAnswer:hover {
+    background: #D8F0E2;
+}
+
+QPushButton#callHangup {
+    background: #FDECEC;
+    border: 1px solid #F3C6C6;
+    border-radius: 8px;
+    color: #C0392B;
+    padding: 0;
+}
+
+QPushButton#callHangup:hover {
+    background: #F9DADA;
+}
+
 QFrame#batteryBox {
     background: #FDF5F8;
     border: 1px solid #F3D6DE;

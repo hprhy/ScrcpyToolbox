@@ -10,7 +10,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QMessageBox, QPushButton, QRadioButton,
-    QProgressBar, QSizePolicy, QSlider, QTextEdit, QVBoxLayout, QWidget,
+    QLineEdit, QProgressBar, QSizePolicy, QSlider, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from ... import constants as C
@@ -63,6 +63,7 @@ def _media_icon(name: str) -> QIcon:
 class MirrorPage(QWidget):
     mediaState = Signal(int, int, bool)   # 当前音量 / 最大音量 / 是否播放中
     batteryInfo = Signal(dict)            # 电池信息（后台线程 → 界面）
+    callInfo = Signal(int, str)           # 通话状态（0 空闲 / 1 来电 / 2 通话中, 号码）
     launchRequested = Signal(list, object)   # serials, MirrorOptions
     stopRequested = Signal()
 
@@ -286,6 +287,40 @@ class MirrorPage(QWidget):
         bb.addWidget(self.btn_batt_refresh)
         root.addWidget(self.batt_box)
 
+        # ---- 通话卡片：状态 + 接听 / 挂断 + 拨号 ----
+        self.call_box = QFrame()
+        self.call_box.setObjectName("callBox")
+        cb = QHBoxLayout(self.call_box)
+        cb.setContentsMargins(10, 4, 8, 4)
+        cb.setSpacing(6)
+        self.lbl_call_state = QLabel("通话：空闲")
+        self.lbl_call_state.setObjectName("hint")
+        self.lbl_call_state.setFixedWidth(150)
+        cb.addWidget(self.lbl_call_state)
+        self.btn_answer = QPushButton("接听")
+        self.btn_answer.setObjectName("callAnswer")
+        self.btn_answer.setFixedSize(52, 24)
+        self.btn_answer.setToolTip("接听来电（KEYCODE_CALL）")
+        cb.addWidget(self.btn_answer)
+        self.btn_hangup = QPushButton("挂断")
+        self.btn_hangup.setObjectName("callHangup")
+        self.btn_hangup.setFixedSize(52, 24)
+        self.btn_hangup.setToolTip("挂断 / 结束通话（KEYCODE_ENDCALL）")
+        cb.addWidget(self.btn_hangup)
+        cb.addSpacing(6)
+        cb.addWidget(QLabel("号码"))
+        self.ed_dial = QLineEdit()
+        self.ed_dial.setPlaceholderText("输入号码，例如 10086")
+        self.ed_dial.setFixedWidth(130)
+        cb.addWidget(self.ed_dial)
+        self.btn_dial = QPushButton("拨打")
+        self.btn_dial.setObjectName("callAnswer")
+        self.btn_dial.setFixedSize(52, 24)
+        self.btn_dial.setToolTip("直接拨出该号码")
+        cb.addWidget(self.btn_dial)
+        cb.addStretch(1)
+        root.addWidget(self.call_box)
+
         root.addStretch(1)
 
         self.btn_prev.clicked.connect(lambda: self._media_key("prev"))
@@ -300,6 +335,15 @@ class MirrorPage(QWidget):
         self._vol_timer.timeout.connect(self._on_volume_released)
         self.mediaState.connect(self._apply_media_state)
         self.batteryInfo.connect(self._apply_battery)
+        self.callInfo.connect(self._apply_call_state)
+        self.btn_answer.clicked.connect(self._answer_call)
+        self.btn_hangup.clicked.connect(self._hangup_call)
+        self.btn_dial.clicked.connect(self._dial_number)
+        self.ed_dial.returnPressed.connect(self._dial_number)
+        self._call_timer = QTimer(self)
+        self._call_timer.setInterval(2000)
+        self._call_timer.timeout.connect(self._refresh_call)
+        self._call_timer.start()
         self._bat_timer = QTimer(self)
         self._bat_timer.setInterval(5000)
         self._bat_timer.timeout.connect(self._refresh_battery)
@@ -363,6 +407,96 @@ class MirrorPage(QWidget):
         self.btn_batt_refresh.setText("读取中")
         QTimer.singleShot(900, lambda: self.btn_batt_refresh.setText("刷新"))
         self._refresh_battery()
+
+    def _refresh_call(self) -> None:
+        """每 2 秒读一次通话状态（后台线程）。"""
+        win = getattr(self, "win", None)
+        serial = win.current_serial() if win else ""
+        if not win or not serial:
+            return
+        adb = win.adb
+
+        def job() -> None:
+            try:
+                st, num = adb.call_state(serial)
+                self.callInfo.emit(st, num)
+            except Exception:
+                pass
+
+        import threading
+        threading.Thread(target=job, daemon=True).start()
+
+    def _apply_call_state(self, state: int, number: str) -> None:
+        """显示通话状态：空闲 / 来电 138… / 通话中。"""
+        if state == 1:
+            self.lbl_call_state.setText(f"来电：{number or '未知号码'}")
+        elif state == 2:
+            self.lbl_call_state.setText("通话中")
+        else:
+            self.lbl_call_state.setText("通话：空闲")
+
+    def _answer_call(self) -> None:
+        """接听来电。"""
+        win = getattr(self, "win", None)
+        serial = self._media_serial()
+        if not win or not serial:
+            return
+        adb = win.adb
+
+        def job() -> None:
+            import time as _t
+            try:
+                adb.answer_call(serial)
+                _t.sleep(0.8)
+            except Exception:
+                pass
+            self._refresh_call()
+
+        import threading
+        threading.Thread(target=job, daemon=True).start()
+
+    def _hangup_call(self) -> None:
+        """挂断通话。"""
+        win = getattr(self, "win", None)
+        serial = self._media_serial()
+        if not win or not serial:
+            return
+        adb = win.adb
+
+        def job() -> None:
+            import time as _t
+            try:
+                adb.hangup_call(serial)
+                _t.sleep(0.8)
+            except Exception:
+                pass
+            self._refresh_call()
+
+        import threading
+        threading.Thread(target=job, daemon=True).start()
+
+    def _dial_number(self) -> None:
+        """拨出输入框里的号码。"""
+        number = self.ed_dial.text().strip()
+        if not number:
+            return
+        win = getattr(self, "win", None)
+        serial = self._media_serial()
+        if not win or not serial:
+            return
+        adb = win.adb
+
+        def job() -> None:
+            import time as _t
+            try:
+                adb.dial_number(serial, number)
+                _t.sleep(1.5)
+            except Exception:
+                pass
+            self._refresh_call()
+
+        import threading
+        threading.Thread(target=job, daemon=True).start()
 
     def _media_serial(self) -> str:
         win = getattr(self, "win", None)

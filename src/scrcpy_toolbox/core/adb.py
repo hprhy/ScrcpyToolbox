@@ -427,6 +427,40 @@ class AdbClient:
             return False
         return "state=PLAYING(3)" in (out or "")
 
+    def call_state(self, serial: str) -> tuple[int, str]:
+        """读通话状态：(0 空闲 / 1 响铃来电 / 2 通话中, 来电号码)。
+
+        来源 dumpsys telephony.registry 的 mCallState / mCallIncomingNumber。
+        """
+        import re
+        try:
+            out = self.shell(serial, "dumpsys telephony.registry", timeout=10)
+        except Exception:
+            return (0, "")
+        m = re.search(r"mCallState=(\d)", out or "")
+        state = int(m.group(1)) if m else 0
+        num = ""
+        n = re.search(r"mCallIncomingNumber=(\S*)", out or "")
+        if n:
+            num = n.group(1).strip()
+        return (state, num)
+
+    def dial_number(self, serial: str, number: str) -> None:
+        """拨号：直接调起系统通话界面拨出（shell 已具备 CALL_PHONE 权限）。"""
+        num = "".join(ch for ch in number if ch.isdigit() or ch == "+")
+        if not num:
+            return
+        self.shell(serial, "am", "start", "-a", "android.intent.action.CALL",
+                   "-d", f"tel:{num}", timeout=15)
+
+    def answer_call(self, serial: str) -> None:
+        """接听来电：KEYCODE_CALL (5)。"""
+        self.keyevent(serial, "5")
+
+    def hangup_call(self, serial: str) -> None:
+        """挂断 / 结束通话：KEYCODE_ENDCALL (6)。"""
+        self.keyevent(serial, "6")
+
     def keyevent(self, serial: str, code: str) -> None:
         """发送按键事件（223 = 熄屏）。"""
         self.shell(serial, "input", "keyevent", str(code))
