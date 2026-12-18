@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
 
 from ...core import cameras as cams_mod
 from ...core import filepush
+from ...core import notify_watch
+from ...logging_setup import log_event
 
 log = logging.getLogger("ui.tools")
 
@@ -54,6 +57,10 @@ class DropArea(QLabel):
 class ToolsPage(QWidget):
     cameraLaunchRequested = Signal(object)
     camerasLoaded = Signal(list, dict, str)   # cams, presets, error
+    pushFetched = Signal(str, list, str, int)   # serial, 通知列表, 错误, 代次
+
+    # 消息推送轮询间隔（秒）：太密会占用 adb，1.5~2 秒足够及时
+    PUSH_INTERVAL = 2.0
 
     def __init__(self, win, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -62,9 +69,23 @@ class ToolsPage(QWidget):
         self._presets: dict[str, int | None] = {}
         self._want_camera_id: str = ""
         self._loading = False
+        # 消息推送状态
+        self._push_ui_ready = False
+        self._push_busy = False
+        self._push_primed = False
+        self._push_serial = ""
+        self._push_seen: set[tuple[str, str, str]] = set()
+        self._push_gen = 0
+        self._push_notice_until = 0.0     # 「已推送」提示保留到此时刻
+        self._push_status_cache = ""
         self.setObjectName("pageBody")
         self._build_ui()
         self.camerasLoaded.connect(self._on_cameras)
+        self.pushFetched.connect(self._on_push_fetched)
+        self._push_timer = QTimer(self)
+        self._push_timer.setInterval(int(self.PUSH_INTERVAL * 1000))
+        self._push_timer.timeout.connect(self._push_tick)
+        self._push_ui_ready = True
 
     # ---------------- UI ----------------
     def _build_ui(self) -> None:
@@ -136,6 +157,30 @@ class ToolsPage(QWidget):
         row2.addStretch(1)
         f.addLayout(row2)
         root.addWidget(gb_file)
+
+        # ---- 消息推送（微信 / QQ） ----
+        gb_push = QGroupBox("消息推送（微信 / QQ → 电脑）")
+        p = QVBoxLayout(gb_push)
+        p.setContentsMargins(10, 6, 10, 8)
+        p.setSpacing(5)
+        row_push = QHBoxLayout()
+        self.cb_notify = QCheckBox("开启微信 / QQ 消息推送到电脑")
+        self.cb_notify.setToolTip(
+            "电脑每 2 秒读一次手机通知；收到新的微信 / QQ 消息时弹系统通知。"
+            "仅通过 adb 读取，无需在手机装 App。")
+        self.cb_notify.toggled.connect(self._on_notify_toggled)
+        row_push.addWidget(self.cb_notify)
+        row_push.addStretch(1)
+        self.btn_push_test = QPushButton("测试弹窗")
+        self.btn_push_test.setToolTip("立即弹一条示例系统通知，检查电脑通知是否正常")
+        self.btn_push_test.clicked.connect(self._test_push)
+        row_push.addWidget(self.btn_push_test)
+        p.addLayout(row_push)
+        self.lbl_push_status = QLabel("未开启")
+        self.lbl_push_status.setObjectName("hint")
+        self.lbl_push_status.setWordWrap(True)
+        p.addWidget(self.lbl_push_status)
+        root.addWidget(gb_push)
 
         # ---- 高级 ----
         gb_adv = QGroupBox("高级选项")
@@ -286,6 +331,146 @@ class ToolsPage(QWidget):
             return (value, facing, f"摄像头{value}")
         return ("", value, "自动（默认前置）" if value == "front" else "自动（默认后置）")
 
+    # ---------------- 消息推送 ----------------
+    def _push_status(self, text: str) -> None:
+        """更新推送状态文字（相同内容不重复刷新，避免界面抖动）。"""
+        if text == self._push_status_cache:
+            return
+        self._push_status_cache = text
+        self.lbl_push_status.setText(text)
+
+    def _on_notify_toggled(self, checked: bool) -> None:
+        """开关切换：保存到配置并启停轮询。"""
+        if not self._push_ui_ready:
+            return
+        cfg = getattr(self.win, "cfg", None)
+        if cfg is not None and getattr(cfg, "notify_push", None) != checked:
+            cfg.notify_push = checked
+            try:
+                self.win.save_config()
+            except Exception:
+                pass
+        if checked:
+            self._start_push()
+        else:
+            self._stop_push()
+
+    def _start_push(self) -> None:
+        """启动消息轮询（首轮只建基线，不把旧通知当新消息弹）。"""
+        self._push_gen += 1
+        self._push_busy = False
+        self._push_primed = False
+        self._push_serial = ""
+        self._push_seen = set()
+        self._push_notice_until = 0.0
+        tray = getattr(self.win, "tray", None)
+        if tray is not None:
+            try:
+                tray.ensure()      # 系统通知需要托盘图标
+            except Exception:
+                pass
+        self._push_status("已开启，正在连接设备…")
+        if not self._push_timer.isActive():
+            self._push_timer.start()
+        self._push_tick()
+
+    def _stop_push(self) -> None:
+        """关闭推送（停止轮询）。"""
+        self._push_gen += 1
+        self._push_timer.stop()
+        self._push_busy = False
+        self._push_primed = False
+        self._push_notice_until = 0.0
+        self._push_status("未开启")
+
+    def shutdown_push(self) -> None:
+        """程序退出前停掉定时器。"""
+        try:
+            self._push_timer.stop()
+        except Exception:
+            pass
+
+    def _push_tick(self) -> None:
+        """定时器回调（主线程）：把这一轮读取交给后台线程。"""
+        if not self._push_timer.isActive() or self._push_busy:
+            return
+        serial = self.win.current_serial()
+        if not serial:
+            self._push_serial = ""
+            self._push_primed = False
+            self._push_status("等待设备连接：插好 USB 或先在「无线」页连上手机")
+            return
+        self._push_busy = True
+        adb = self.win.adb
+        gen = self._push_gen
+
+        def job() -> None:
+            try:
+                items = notify_watch.fetch_notifications(adb, serial)
+                self.pushFetched.emit(serial, items, "", gen)
+            except Exception as exc:
+                self.pushFetched.emit(serial, [], str(exc), gen)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _on_push_fetched(self, serial: str, items: list, error: str, gen: int) -> None:
+        """后台读完通知后回到主线程：对比快照，有新消息就弹窗。"""
+        if gen != self._push_gen:
+            return      # 期间开/关过推送，旧结果丢弃
+        self._push_busy = False
+        if not self.cb_notify.isChecked():
+            return
+        if error:
+            self._push_serial = ""
+            self._push_primed = False
+            self._push_notice_until = 0.0
+            self._push_status(f"读取通知失败：{error[:80]}（会自动重试）")
+            return
+        sigs = {n.sig for n in items}
+        if not self._push_primed or serial != self._push_serial:
+            # 第一轮 / 换设备：只记基线，不弹旧消息
+            self._push_seen = sigs
+            self._push_primed = True
+            self._push_serial = serial
+            self._push_notice_until = 0.0
+            self._push_status(self._push_running_text(serial))
+            return
+        new = [n for n in items if n.sig not in self._push_seen]
+        self._push_seen = sigs
+        for n in new:
+            # 只记条数/长度，不把聊天内容写进日志
+            log_event(log, "NOTIFY_PUSH", app=n.app,
+                      title_len=len(n.title), text_len=len(n.text))
+            head = f"{n.app} · {n.title}" if n.title else n.app
+            try:
+                self.win.notify_phone_message(head, n.text or "（新消息）")
+            except Exception as exc:
+                log.warning("消息弹窗失败：%s", exc)
+        if new:
+            last = new[-1]
+            head = f"{last.app} · {last.title}" if last.title else last.app
+            extra = f" 等 {len(new)} 条" if len(new) > 1 else ""
+            self._push_notice_until = time.time() + 8
+            self._push_status(f"已推送：{head}{extra}（{time.strftime('%H:%M:%S')}）")
+        elif time.time() >= self._push_notice_until:
+            self._push_status(self._push_running_text(serial))
+
+    def _push_running_text(self, serial: str) -> str:
+        """运行中的状态文案。"""
+        return (f"正在监听 {serial}：每 {self.PUSH_INTERVAL:g} 秒检查一次，"
+                "微信 / QQ 新消息会弹系统通知（消息内容不写日志）")
+
+    def _test_push(self) -> None:
+        """弹一条示例系统通知，验证电脑通知是否可用。"""
+        try:
+            ok = self.win.notify_phone_message(
+                "消息推送测试", "如果你看到这条通知，说明电脑通知正常。")
+        except Exception as exc:
+            ok = False
+            log.warning("测试弹窗失败：%s", exc)
+        if not ok:
+            self._push_status("系统托盘通知不可用，已改用窗口提示条")
+
     # ---------------- 绑定 ----------------
     def load_from(self, o) -> None:
         """把配置里的素材页选项回填到界面。"""
@@ -296,6 +481,12 @@ class ToolsPage(QWidget):
         self._want_camera_id = str(o.camera_id or "")
         if self._want_camera_id:
             self._rebuild_combo()
+        # 消息推送开关：从配置恢复并启动（默认开启）
+        want = bool(getattr(getattr(self.win, "cfg", None), "notify_push", True))
+        if self.cb_notify.isChecked() != want:
+            self.cb_notify.setChecked(want)   # 触发 toggled → 保存并启停
+        elif want:
+            self._start_push()
 
     def apply_to(self, o):
         """把界面上的素材页选项写回配置。"""

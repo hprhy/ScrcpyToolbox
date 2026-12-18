@@ -508,6 +508,23 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             log.warning("保存配置失败：%s", exc)
 
+    # ---------------- 消息推送 ----------------
+    def notify_phone_message(self, title: str, text: str) -> bool:
+        """手机新消息弹窗：优先系统托盘气泡，托盘不可用则退回窗口内提示条。"""
+        title = (title or "新消息").strip()[:60]
+        body = (text or "").strip().replace("\r", "")
+        if len(body) > 180:
+            body = body[:180] + "…"
+        if not body:
+            body = "（新消息）"
+        try:
+            if self.tray.notify(title, body, 7000):
+                return True
+        except Exception as exc:
+            log.warning("系统通知失败：%s", exc)
+        self.toast.show_text(f"{title}：{body}", 4000)
+        return False
+
     # ---------------- 会话回调 ----------------
     def _on_session_started(self, serial: str, pid: int) -> None:
         self.pages_mirror.set_running(True)
@@ -692,6 +709,7 @@ class MainWindow(QMainWindow):
         for bar in list(self.float_bars.values()):
             bar.stop()
         self.pages_capture.stop_recording()
+        self.pages_tools.shutdown_push()
         serials = list(self.sessions.sessions.keys())
         self.sessions.stop_all()
         if self.watcher:

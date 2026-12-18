@@ -103,6 +103,8 @@ class AppConfig:
     auto_reconnect: bool = True
     # 启动时检查共享目录里的新版本（只提示，不自动替换）
     check_update: bool = True
+    # 微信 / QQ 消息推送到电脑（手机通知 → 系统通知气泡，默认开）
+    notify_push: bool = True
 
 
 # 投屏选项里有 20 多个布尔开关。这里集中登记字段名，
@@ -144,6 +146,7 @@ class ConfigStore:
         cfg.minimize_to_tray = g.get("minimize_to_tray", "1").strip() in ("1", "true", "True", "yes")
         cfg.auto_reconnect = g.get("auto_reconnect", "1").strip() in ("1", "true", "True", "yes")
         cfg.check_update = g.get("check_update", "1").strip() in ("1", "true", "True", "yes")
+        cfg.notify_push = g.get("notify_push", "1").strip() in ("1", "true", "True", "yes")
         # 未开启「记住 IP」时，即使旧配置里存过也一律不加载，并在下次保存时抹掉
         cfg.last_wireless_ip = g.get("last_wireless_ip", "").strip() if cfg.remember_ip else ""
         cfg.share_dir = g.get("share_dir", "").strip()
@@ -210,6 +213,7 @@ class ConfigStore:
             "minimize_to_tray": "1" if cfg.minimize_to_tray else "0",
             "auto_reconnect": "1" if cfg.auto_reconnect else "0",
             "check_update": "1" if cfg.check_update else "0",
+            "notify_push": "1" if cfg.notify_push else "0",
             "share_dir": cfg.share_dir,
         }
         mo = cfg.mirror

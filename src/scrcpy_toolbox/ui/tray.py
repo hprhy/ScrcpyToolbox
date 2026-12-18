@@ -73,6 +73,8 @@ class TrayController(QObject):
 
         # 左键单击与双击都算「我要看窗口」；右键由菜单接管
         tray.activated.connect(self._on_activated)
+        # 点系统通知气泡也恢复主窗口（手机消息推送用）
+        tray.messageClicked.connect(self.showRequested.emit)
         tray.show()
         self._tray = tray
         log.info("托盘图标已创建")
@@ -97,3 +99,14 @@ class TrayController(QObject):
             self._tip_shown = True
         except Exception as exc:
             log.debug("托盘提示失败：%s", exc)
+
+    def notify(self, title: str, text: str, msec: int = 7000) -> bool:
+        """弹一条系统通知气泡（托盘图标未创建会先创建）；返回是否成功。"""
+        if not self.ensure():
+            return False
+        try:
+            self._tray.showMessage(title, text, QSystemTrayIcon.Information, msec)
+            return True
+        except Exception as exc:
+            log.debug("系统通知失败：%s", exc)
+            return False
