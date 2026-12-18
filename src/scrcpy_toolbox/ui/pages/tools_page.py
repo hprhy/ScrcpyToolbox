@@ -166,13 +166,13 @@ class ToolsPage(QWidget):
         row_push = QHBoxLayout()
         self.cb_notify = QCheckBox("开启微信 / QQ 消息推送到电脑")
         self.cb_notify.setToolTip(
-            "电脑每 2 秒读一次手机通知；收到新的微信 / QQ 消息时弹系统通知。"
+            "电脑每 2 秒读一次手机通知；收到新的微信 / QQ 消息时在屏幕右下角弹通知。"
             "仅通过 adb 读取，无需在手机装 App。")
         self.cb_notify.toggled.connect(self._on_notify_toggled)
         row_push.addWidget(self.cb_notify)
         row_push.addStretch(1)
         self.btn_push_test = QPushButton("测试弹窗")
-        self.btn_push_test.setToolTip("立即弹一条示例系统通知，检查电脑通知是否正常")
+        self.btn_push_test.setToolTip("立即弹一张示例通知卡片，检查桌面通知是否正常")
         self.btn_push_test.clicked.connect(self._test_push)
         row_push.addWidget(self.btn_push_test)
         p.addLayout(row_push)
@@ -424,6 +424,7 @@ class ToolsPage(QWidget):
             self._push_serial = ""
             self._push_primed = False
             self._push_notice_until = 0.0
+            log.warning("读取手机通知失败：%s", error)
             self._push_status(f"读取通知失败：{error[:80]}（会自动重试）")
             return
         sigs = {n.sig for n in items}
@@ -441,9 +442,9 @@ class ToolsPage(QWidget):
             # 只记条数/长度，不把聊天内容写进日志
             log_event(log, "NOTIFY_PUSH", app=n.app,
                       title_len=len(n.title), text_len=len(n.text))
-            head = f"{n.app} · {n.title}" if n.title else n.app
             try:
-                self.win.notify_phone_message(head, n.text or "（新消息）")
+                self.win.notify_phone_message(
+                    n.app, n.title or "新消息", n.text or "（新消息）")
             except Exception as exc:
                 log.warning("消息弹窗失败：%s", exc)
         if new:
@@ -458,18 +459,18 @@ class ToolsPage(QWidget):
     def _push_running_text(self, serial: str) -> str:
         """运行中的状态文案。"""
         return (f"正在监听 {serial}：每 {self.PUSH_INTERVAL:g} 秒检查一次，"
-                "微信 / QQ 新消息会弹系统通知（消息内容不写日志）")
+                "微信 / QQ 新消息弹右下角通知（消息内容不写日志）")
 
     def _test_push(self) -> None:
-        """弹一条示例系统通知，验证电脑通知是否可用。"""
+        """弹一张示例通知卡片，验证桌面通知是否可用。"""
         try:
             ok = self.win.notify_phone_message(
-                "消息推送测试", "如果你看到这条通知，说明电脑通知正常。")
+                "测试", "消息推送测试", "看到这张卡片说明桌面通知正常；点一下可恢复主窗口。")
         except Exception as exc:
             ok = False
             log.warning("测试弹窗失败：%s", exc)
         if not ok:
-            self._push_status("系统托盘通知不可用，已改用窗口提示条")
+            self._push_status("桌面通知不可用，已改用窗口提示条")
 
     # ---------------- 绑定 ----------------
     def load_from(self, o) -> None:

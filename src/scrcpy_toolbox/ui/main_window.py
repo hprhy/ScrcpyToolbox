@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QIcon
+from PySide6.QtGui import QFont, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QMainWindow, QMessageBox, QStackedWidget, QVBoxLayout, QWidget,
@@ -36,6 +36,7 @@ from .pages.wireless_page import WirelessPage
 from .tray import TrayController
 from .widgets.device_list import Toast
 from .widgets.float_toolbar import FloatToolbar
+from .widgets.popup_notice import NoticeCard
 
 log = logging.getLogger("ui.main")
 
@@ -76,6 +77,7 @@ class MainWindow(QMainWindow):
         self.sessions = SessionManager(self.adb, self)
         self.watcher: DeviceWatcher | None = None
         self.float_bars: dict[str, FloatToolbar] = {}
+        self._notice_cards: list[NoticeCard] = []    # 右下角消息通知卡片
         # 断线重连：记住每台设备上次的启动参数与已重试次数
         self._last_args: dict[str, list[str]] = {}
         self._reconnect_try: dict[str, int] = {}
@@ -509,21 +511,65 @@ class MainWindow(QMainWindow):
             log.warning("保存配置失败：%s", exc)
 
     # ---------------- 消息推送 ----------------
-    def notify_phone_message(self, title: str, text: str) -> bool:
-        """手机新消息弹窗：优先系统托盘气泡，托盘不可用则退回窗口内提示条。"""
-        title = (title or "新消息").strip()[:60]
-        body = (text or "").strip().replace("\r", "")
-        if len(body) > 180:
-            body = body[:180] + "…"
-        if not body:
-            body = "（新消息）"
+    def notify_phone_message(self, app: str, title: str, text: str) -> bool:
+        """手机新消息：右下角弹自绘通知卡片（不依赖 Windows 通知设置）。
+
+        自绘卡片创建失败时才退回系统托盘气泡 / 窗口提示条。
+        """
+        app = (app or "消息").strip()[:12]
+        title = (title or "").strip().replace("\r", "")
+        if len(title) > 40:
+            title = title[:40] + "…"
+        text = (text or "").strip().replace("\r", "")
+        if len(text) > 160:
+            text = text[:160] + "…"
         try:
-            if self.tray.notify(title, body, 7000):
+            card = NoticeCard(app, title or "新消息", text or "（新消息）")
+            card.clicked.connect(self._on_notice_clicked)
+            card.dismissed.connect(lambda c=card: self._on_notice_closed(c))
+            self._notice_cards.append(card)
+            while len(self._notice_cards) > 4:
+                old = self._notice_cards[0]
+                self._notice_cards.pop(0)
+                old.close_now()
+            self._layout_notices()
+            card.popup()
+            log_event(log, "NOTIFY_SHOW", app=app, cards=len(self._notice_cards))
+            return True
+        except Exception as exc:
+            log.warning("自绘通知失败：%s", exc)
+        try:
+            if self.tray.notify(f"{app} · {title or '新消息'}", text or "（新消息）", 7000):
                 return True
         except Exception as exc:
             log.warning("系统通知失败：%s", exc)
-        self.toast.show_text(f"{title}：{body}", 4000)
+        self.toast.show_text(f"{app} · {title or '新消息'}：{text or '（新消息）'}", 4000)
         return False
+
+    def _layout_notices(self) -> None:
+        """把通知卡片沿屏幕右下角从下往上排列。"""
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        geo = screen.availableGeometry()
+        y = geo.bottom() - 4
+        for card in reversed(self._notice_cards):
+            card.adjustSize()
+            h = card.height()
+            card.move(geo.right() - card.width() - 4, y - h)
+            y -= h - 6        # 相邻卡片底/顶阴影略微重叠，看上去间距更均匀
+
+    def _on_notice_clicked(self) -> None:
+        """点通知卡片：恢复并置前主窗口。"""
+        self._show_from_tray()
+
+    def _on_notice_closed(self, card: NoticeCard) -> None:
+        """卡片消失后把它移出列表并重排其余卡片。"""
+        try:
+            self._notice_cards.remove(card)
+        except ValueError:
+            pass
+        self._layout_notices()
 
     # ---------------- 会话回调 ----------------
     def _on_session_started(self, serial: str, pid: int) -> None:
@@ -710,6 +756,12 @@ class MainWindow(QMainWindow):
             bar.stop()
         self.pages_capture.stop_recording()
         self.pages_tools.shutdown_push()
+        for card in list(self._notice_cards):
+            try:
+                card.close_now()
+            except Exception:
+                pass
+        self._notice_cards.clear()
         serials = list(self.sessions.sessions.keys())
         self.sessions.stop_all()
         if self.watcher:
