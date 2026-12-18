@@ -63,7 +63,7 @@ class CapturePage(QWidget):
         self.btn_record.setObjectName("accentBtn")
         self.btn_record.setFixedHeight(34)
         self.btn_record.setFixedWidth(150)
-        self.btn_record.setToolTip("在后台录制手机画面与声音，文件自动存到录像目录")
+        self.btn_record.setToolTip("在后台录制手机画面与声音，文件自动存到素材目录（与截图同一文件夹）")
         self.btn_record.clicked.connect(self._toggle_record)
         row.addWidget(self.btn_record)
         self.btn_refresh = QPushButton("刷新")
@@ -107,7 +107,9 @@ class CapturePage(QWidget):
             it.setData(Qt.UserRole, str(p))
             it.setToolTip(f"{p}\n{cap.human_size(p.stat().st_size)}")
             self.lst.addItem(it)
-        total = cap.folder_size(self.win.shots_dir) + cap.folder_size(self.win.records_dir)
+        total = cap.folder_size(self.win.shots_dir)
+        if Path(self.win.records_dir) != Path(self.win.shots_dir):
+            total += cap.folder_size(self.win.records_dir)   # 旧配置分目录时相加；统一后只算一次
         self.lbl_size.setText(f"{len(shots)} 图 / {len(recs)} 录像 · {cap.human_size(total)}")
         if not self.lst.count():
             it = QListWidgetItem("还没有素材：点上方「立即截屏」或「开始录屏」试试")
@@ -205,7 +207,7 @@ class CapturePage(QWidget):
     def _reset_record_ui(self) -> None:
         self._tick.stop()
         self.btn_record.setText("开始录屏")
-        self.btn_record.setToolTip("在后台录制手机画面与声音，文件自动存到录像目录")
+        self.btn_record.setToolTip("在后台录制手机画面与声音，文件自动存到素材目录（与截图同一文件夹）")
         self._recorder = None
 
     def _update_record_text(self) -> None:
@@ -216,8 +218,8 @@ class CapturePage(QWidget):
 
     # ---------- 打开 ----------
     def _open_dir(self) -> None:
-        """优先打开录像目录，没有录像就打开截图目录。"""
-        d = self.win.records_dir if self.win.records_dir.exists() else self.win.shots_dir
+        """打开统一的素材目录（截图和录像在同一个文件夹）。"""
+        d = self.win.shots_dir
         ok, err = open_path(d)
         if not ok:
             self.win.notify.emit(f"打开目录失败：{err}")

@@ -43,13 +43,18 @@ def max_size_for(o: MirrorOptions, device_size: tuple[int, int]) -> str:
 
 
 def record_path_for(serial: str, base_dir: Path, tag: str = "") -> Path:
-    """生成录像文件路径（按设备与时间命名，并去掉非法字符）。"""
+    """生成录像文件路径：直接放素材目录（截图/录像同一文件夹），文件名带设备标签。"""
     safe = safe_serial(serial)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     suffix = f"_{tag}" if tag else ""
-    d = Path(base_dir) / safe
+    d = Path(base_dir)
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"{stamp}_{safe}{suffix}.mp4"
+    dest = d / f"{stamp}_{safe}{suffix}.mp4"
+    n = 1
+    while dest.exists():
+        dest = d / f"{stamp}_{safe}{suffix}_{n}.mp4"
+        n += 1
+    return dest
 
 
 def validate(o: MirrorOptions) -> list[str]:

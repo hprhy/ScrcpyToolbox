@@ -78,14 +78,57 @@ def logs_dir() -> Path:
     return data_dir() / "logs"
 
 
+def media_dir() -> Path:
+    """截图与录像统一存放目录（同一个文件夹）。"""
+    return data_dir() / "Media"
+
+
 def shots_dir() -> Path:
-    """截图目录。"""
-    return data_dir() / "Screenshots"
+    """截图目录（与录像共用 Media，同一路径）。"""
+    return media_dir()
 
 
 def records_dir() -> Path:
-    """录像目录。"""
-    return data_dir() / "Records"
+    """录像目录（与截图共用 Media，同一路径）。"""
+    return media_dir()
+
+
+def _migrate_legacy_media(media: Path) -> None:
+    """把旧版 Screenshots / Records 里的素材搬到统一 Media（幂等）。"""
+    base = data_dir()
+    for name in ("Screenshots", "Records"):
+        legacy = base / name
+        if not legacy.is_dir():
+            continue
+        try:
+            srcs = [p for p in sorted(legacy.rglob("*")) if p.is_file()]
+        except OSError:
+            srcs = []
+        for src in srcs:
+            dest = media / src.name
+            n = 1
+            while dest.exists():
+                dest = media / f"{src.stem}_{n}{src.suffix}"
+                n += 1
+            try:
+                src.replace(dest)       # 同一磁盘，原子移动
+            except OSError:
+                try:
+                    import shutil
+                    shutil.move(str(src), str(dest))
+                except Exception:
+                    continue
+        # 只清理已经空了的旧目录，没搬走的文件保留原地
+        try:
+            for d in sorted((p for p in legacy.rglob("*") if p.is_dir()),
+                            key=lambda p: len(p.parts), reverse=True):
+                try:
+                    d.rmdir()
+                except OSError:
+                    pass
+            legacy.rmdir()
+        except OSError:
+            pass
 
 
 def cache_dir() -> Path:
@@ -94,9 +137,11 @@ def cache_dir() -> Path:
 
 
 def ensure_dirs() -> None:
-    """创建所有必需目录（幂等，重复调用无副作用）。"""
-    for d in (data_dir(), logs_dir(), shots_dir(), records_dir(), cache_dir()):
+    """创建所有必需目录（幂等）并把旧版素材迁到统一目录。"""
+    media = media_dir()
+    for d in (data_dir(), logs_dir(), media, cache_dir()):
         d.mkdir(parents=True, exist_ok=True)
+    _migrate_legacy_media(media)
 
 
 def short_path(p: Path | str) -> str:

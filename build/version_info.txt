@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 7, 9, 0),
-    prodvers=(1, 7, 9, 0),
+    filevers=(1, 7, 10, 0),
+    prodvers=(1, 7, 10, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,12 +14,12 @@ VSVersionInfo(
       StringTable('080404B0', [
         StringStruct('CompanyName', '个人信息工具'),
         StringStruct('FileDescription', 'Scrcpy 投屏工具箱'),
-        StringStruct('FileVersion', '1.7.9.0'),
+        StringStruct('FileVersion', '1.7.10.0'),
         StringStruct('InternalName', 'ScrcpyToolbox'),
         StringStruct('LegalCopyright', '界面代码自有；投屏内核 scrcpy 归 Genymobile (Apache-2.0)'),
         StringStruct('OriginalFilename', 'ScrcpyToolbox.exe'),
         StringStruct('ProductName', 'Scrcpy 投屏工具箱'),
-        StringStruct('ProductVersion', '1.7.9.0')
+        StringStruct('ProductVersion', '1.7.10.0')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])

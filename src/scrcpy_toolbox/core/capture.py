@@ -5,14 +5,18 @@ from datetime import datetime
 from pathlib import Path
 
 from .adb import AdbClient
-from .naming import safe_serial
 
 
 def take_screenshot(adb: AdbClient, serial: str, base_dir: Path) -> Path:
-    """截一张图并按「日期_时间_设备」命名保存到素材目录。"""
-    d = Path(base_dir) / safe_serial(serial)
+    """截一张图并按「Screenshot_日期_时间」保存到统一素材目录（不再分设备子目录）。"""
+    d = Path(base_dir)
     d.mkdir(parents=True, exist_ok=True)
-    dest = d / f"Screenshot_{datetime.now():%Y%m%d_%H%M%S}.png"
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dest = d / f"Screenshot_{stamp}.png"
+    n = 1
+    while dest.exists():        # 同秒多台设备截图时加序号，避免覆盖
+        dest = d / f"Screenshot_{stamp}_{n}.png"
+        n += 1
     return adb.screencap(serial, dest)
 
 
