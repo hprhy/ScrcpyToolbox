@@ -4,6 +4,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -36,6 +37,7 @@ from .pages.wireless_page import WirelessPage
 from .tray import TrayController
 from .widgets.device_list import Toast
 from .widgets.float_toolbar import FloatToolbar
+from .widgets.notice_detail import NoticeDetailDialog
 from .widgets.popup_notice import NoticeCard
 
 log = logging.getLogger("ui.main")
@@ -78,6 +80,7 @@ class MainWindow(QMainWindow):
         self.watcher: DeviceWatcher | None = None
         self.float_bars: dict[str, FloatToolbar] = {}
         self._notice_cards: list[NoticeCard] = []    # 右下角消息通知卡片
+        self._notice_details: list[NoticeDetailDialog] = []   # 已打开的「消息详情」窗口
         # 断线重连：记住每台设备上次的启动参数与已重试次数
         self._last_args: dict[str, list[str]] = {}
         self._reconnect_try: dict[str, int] = {}
@@ -494,20 +497,24 @@ class MainWindow(QMainWindow):
 
     # ---------------- 消息推送 ----------------
     def notify_phone_message(self, app: str, title: str, text: str) -> bool:
-        """手机新消息：右下角弹自绘通知卡片（不依赖 Windows 通知设置）。
+        """手机新消息：右下角弹通知卡片（卡片只显示摘要，点开看完整内容）。
 
         自绘卡片创建失败时才退回系统托盘气泡 / 窗口提示条。
         """
         app = (app or "消息").strip()[:12]
-        title = (title or "").strip().replace("\r", "")
-        if len(title) > 40:
-            title = title[:40] + "…"
-        text = (text or "").strip().replace("\r", "")
-        if len(text) > 160:
-            text = text[:160] + "…"
+        full_title = (title or "").strip().replace("\r", "")
+        full_text = (text or "").strip().replace("\r", "")
+        if len(full_text) > 4000:                # 防极端长文吃内存
+            full_text = full_text[:4000] + "…"
+        disp_title = full_title if len(full_title) <= 40 else full_title[:40] + "…"
+        disp_text = full_text if len(full_text) <= 160 else full_text[:160] + "…"
         try:
-            card = NoticeCard(app, title or "新消息", text or "（新消息）")
-            card.clicked.connect(self._on_notice_clicked)
+            card = NoticeCard(app, disp_title or "新消息", disp_text or "（新消息）")
+            card.full_app = app
+            card.full_title = full_title or "新消息"
+            card.full_text = full_text or "（新消息）"
+            card.received_at = time.strftime("%Y-%m-%d %H:%M:%S")
+            card.clicked.connect(lambda c=card: self._on_notice_clicked(c))
             card.dismissed.connect(lambda c=card: self._on_notice_closed(c))
             self._notice_cards.append(card)
             while len(self._notice_cards) > 4:
@@ -521,11 +528,12 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             log.warning("自绘通知失败：%s", exc)
         try:
-            if self.tray.notify(f"{app} · {title or '新消息'}", text or "（新消息）", 7000):
+            if self.tray.notify(f"{app} · {disp_title or '新消息'}", disp_text or "（新消息）", 7000):
                 return True
         except Exception as exc:
             log.warning("系统通知失败：%s", exc)
-        self.toast.show_text(f"{app} · {title or '新消息'}：{text or '（新消息）'}", 4000)
+        self.toast.show_text(
+            f"{app} · {disp_title or '新消息'}：{disp_text or '（新消息）'}", 4000)
         return False
 
     def _layout_notices(self) -> None:
@@ -541,9 +549,33 @@ class MainWindow(QMainWindow):
             card.move(geo.right() - card.width() - 4, y - h)
             y -= h - 6        # 相邻卡片底/顶阴影略微重叠，看上去间距更均匀
 
-    def _on_notice_clicked(self) -> None:
-        """点通知卡片：恢复并置前主窗口。"""
-        self._show_from_tray()
+    def _on_notice_clicked(self, card: NoticeCard | None = None) -> None:
+        """点通知卡片：打开「消息详情」窗口，查看完整标题与正文。"""
+        if card is None:
+            self._show_from_tray()
+            return
+        app = getattr(card, "full_app", "消息")
+        title = getattr(card, "full_title", card.lbl_title.text())
+        text = getattr(card, "full_text", card.lbl_text.text())
+        stamp = getattr(card, "received_at", "")
+        try:
+            dlg = NoticeDetailDialog(app, title, text, stamp)
+            dlg.destroyed.connect(lambda _o=None, d=dlg: self._drop_notice_detail(d))
+            self._notice_details.append(dlg)
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
+            log_event(log, "NOTIFY_DETAIL", app=app, text_len=len(text))
+        except Exception as exc:
+            log.warning("打开消息详情失败：%s", exc)
+            self._show_from_tray()
+
+    def _drop_notice_detail(self, dlg: NoticeDetailDialog) -> None:
+        """详情窗口关闭后从列表移除引用。"""
+        try:
+            self._notice_details.remove(dlg)
+        except ValueError:
+            pass
 
     def _on_notice_closed(self, card: NoticeCard) -> None:
         """卡片消失后把它移出列表并重排其余卡片。"""
@@ -743,6 +775,12 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self._notice_cards.clear()
+        for dlg in list(self._notice_details):
+            try:
+                dlg.close()
+            except Exception:
+                pass
+        self._notice_details.clear()
         serials = list(self.sessions.sessions.keys())
         self.sessions.stop_all()
         if self.watcher:
