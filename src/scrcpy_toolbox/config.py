@@ -91,6 +91,8 @@ class AppConfig:
     last_serials: list[str] = field(default_factory=list)
     shortcuts: list[Shortcut] = field(default_factory=list)
     last_wireless_ip: str = ""
+    # 「记住手机 IP」开启时保存连过的 IP 历史（最近在前，最多 MAX_REMEMBERED_IPS 个）
+    wireless_ips: list[str] = field(default_factory=list)
     # 可选：发布/版本检查用的共享目录（留空 = 不检查更新、不联网发版）
     share_dir: str = ""
     window_geometry: str = ""
@@ -106,6 +108,9 @@ class AppConfig:
     # 微信 / QQ 消息推送到电脑（手机通知 → 系统通知气泡，默认开）
     notify_push: bool = True
 
+
+# 记住手机 IP 时最多保存多少个历史地址（最近用的在最前）
+MAX_REMEMBERED_IPS = 20
 
 # 投屏选项里有 20 多个布尔开关。这里集中登记字段名，
 # 解析与写回都用循环处理，避免手写 20 多行重复代码、也避免漏掉某个键。
@@ -148,7 +153,20 @@ class ConfigStore:
         cfg.check_update = g.get("check_update", "1").strip() in ("1", "true", "True", "yes")
         cfg.notify_push = g.get("notify_push", "1").strip() in ("1", "true", "True", "yes")
         # 未开启「记住 IP」时，即使旧配置里存过也一律不加载，并在下次保存时抹掉
-        cfg.last_wireless_ip = g.get("last_wireless_ip", "").strip() if cfg.remember_ip else ""
+        cfg.last_wireless_ip = ""
+        cfg.wireless_ips = []
+        if cfg.remember_ip:
+            hist: list[str] = []
+            for raw in g.get("wireless_ips", "").split(","):
+                ip = raw.strip()
+                if ip and ip not in hist:
+                    hist.append(ip)
+            # 兼容老配置：只有单个 last_wireless_ip，迁移进历史列表
+            last = g.get("last_wireless_ip", "").strip()
+            if last and last not in hist:
+                hist.insert(0, last)
+            cfg.wireless_ips = hist[:MAX_REMEMBERED_IPS]
+            cfg.last_wireless_ip = cfg.wireless_ips[0] if cfg.wireless_ips else ""
         cfg.share_dir = g.get("share_dir", "").strip()
 
         m = cp["mirror"] if cp.has_section("mirror") else {}
@@ -203,10 +221,12 @@ class ConfigStore:
         """原子写入配置（先写 .tmp 再替换），避免中途失败留下半个文件。"""
         cp = configparser.ConfigParser(interpolation=None)
         cp.optionxform = str  # 保留中文键大小写
+        saved_ips = list(cfg.wireless_ips) if cfg.remember_ip else []
         cp["general"] = {
             "kernel_dir": cfg.kernel_dir,
             "adb_path": cfg.adb_path,
-            "last_wireless_ip": cfg.last_wireless_ip if cfg.remember_ip else "",
+            "last_wireless_ip": saved_ips[0] if saved_ips else "",
+            "wireless_ips": ",".join(saved_ips),
             "window_geometry": cfg.window_geometry,
             "remember_ip": "1" if cfg.remember_ip else "0",
             "redact_logs": "1" if cfg.redact_logs else "0",

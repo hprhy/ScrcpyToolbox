@@ -178,22 +178,19 @@ class SecurityPage(QWidget):
         self.win.notify.emit("日志脱敏已开启" if on else "日志脱敏已关闭（日志将记录完整地址）")
 
     def _on_remember(self, on: bool) -> None:
-        """切换「记住手机 IP」；关闭时立即抹掉已存地址。"""
+        """切换「记住手机 IP」；关闭时立即抹掉已存地址历史。"""
         self.win.cfg.remember_ip = on
         if not on:
             self.win.cfg.last_wireless_ip = ""
+            self.win.cfg.wireless_ips = []
         self.win.save_config()
-        self.win.pages_wireless.cb_remember.blockSignals(True)
-        self.win.pages_wireless.cb_remember.setChecked(on)
-        self.win.pages_wireless.cb_remember.blockSignals(False)
+        self.win.pages_wireless.sync_remember(on)
         self.win.notify.emit("已允许记住手机 IP" if on else "已关闭记忆，IP 不再写入硬盘")
 
     # ---------------- 清理 ----------------
     def _clear_ip(self) -> None:
-        self.win.cfg.last_wireless_ip = ""
-        self.win.save_config()
-        self.win.pages_wireless.ed_ip.clear()
-        self.win.notify.emit("已清除保存的手机 IP")
+        self.win.pages_wireless.clear_saved_ips()
+        self.win.notify.emit("已清除保存的手机 IP 历史")
 
     def _clear_logs(self) -> None:
         n = clear_logs(self.win.logs_dir)

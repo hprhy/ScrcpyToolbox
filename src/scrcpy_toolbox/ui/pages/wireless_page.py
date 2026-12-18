@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
+from ...config import MAX_REMEMBERED_IPS
 from ...logging_setup import log_event
 
 log = logging.getLogger("ui.wireless")
@@ -18,6 +19,7 @@ log = logging.getLogger("ui.wireless")
 class WirelessPage(QWidget):
     logText = Signal(str)        # 后台线程 → 界面日志
     ipDiscovered = Signal(str)   # 后台线程 → 界面输入框
+    ipRemembered = Signal(str)   # 后台线程 → 记入 IP 历史（主线程更新下拉）
     mdnsResult = Signal(list)    # 后台线程 → mDNS 解析结果
     refreshRequested = Signal()  # 后台线程 → 主窗口刷新设备列表
     wifiDone = Signal(bool, str)  # 一键开启无线调试：成功与否 + 说明
@@ -28,7 +30,8 @@ class WirelessPage(QWidget):
         self.setObjectName("pageBody")
         self._build_ui()
         self.logText.connect(self._append)
-        self.ipDiscovered.connect(self.ed_ip.setText)
+        self.ipDiscovered.connect(self.ed_ip.setCurrentText)
+        self.ipRemembered.connect(self._remember_ip_value)
         self.mdnsResult.connect(self._on_mdns)
         self.refreshRequested.connect(lambda: self.win.request_refresh())
         self.wifiDone.connect(self._on_wifi_done)
@@ -95,9 +98,16 @@ class WirelessPage(QWidget):
         # ---- 主流程：填 IP → 连接 ----
         row1 = QHBoxLayout()
         row1.addWidget(QLabel("手机 IP"))
-        self.ed_ip = QLineEdit()
-        self.ed_ip.setPlaceholderText("例如 192.168.1.23（点「自动发现」可自动填）")
-        self.ed_ip.returnPressed.connect(self._connect)
+        self.ed_ip = QComboBox()          # 可编辑下拉框：记过的 IP 可选，也能直接输入新地址
+        self.ed_ip.setEditable(True)
+        self.ed_ip.setInsertPolicy(QComboBox.NoInsert)
+        self.ed_ip.setMaxVisibleItems(12)
+        self.ed_ip.setToolTip(
+            "开启「记住手机 IP」后，连过的 IP 会记在下拉列表里（最多 20 个，最近的在最前），\n"
+            "点右侧箭头即可选择；也可以直接输入新的 IP。")
+        line_ip = self.ed_ip.lineEdit()
+        line_ip.setPlaceholderText("例如 192.168.1.23（点「自动发现」可自动填）")
+        line_ip.returnPressed.connect(self._connect)
         row1.addWidget(self.ed_ip, 1)
         self.btn_discover = QPushButton("自动发现")
         self.btn_discover.setToolTip("在同一 WiFi 下扫描开了无线调试的手机，并自动填好 IP 和端口")
@@ -173,9 +183,10 @@ class WirelessPage(QWidget):
         ap.addLayout(row3)
 
         row4 = QHBoxLayout()
-        self.cb_remember = QCheckBox("记住手机 IP（默认关闭；勾选才会写进配置文件）")
+        self.cb_remember = QCheckBox("记住手机 IP（默认关闭；勾选后保存连过的 IP，可下拉选择）")
         self.cb_remember.setToolTip(
-            "不勾选时：IP 只用一次，不写入硬盘、分享软件不会带出你的内网地址。")
+            "不勾选时：IP 只用一次，不写入硬盘、分享软件不会带出你的内网地址。\n"
+            "勾选后：连过的 IP 会保存在下拉列表里（最多 20 个，最近的在最前），随时可选。")
         self.cb_remember.toggled.connect(self._on_remember_toggled)
         row4.addWidget(self.cb_remember)
         self.btn_clear_ip = QPushButton("清除已存 IP")
@@ -247,32 +258,111 @@ class WirelessPage(QWidget):
                 self.cmb_usb.setCurrentIndex(i)
 
     def set_last_ip(self, ip: str) -> None:
-        """只有用户勾选「记住 IP」时才会自动填入。"""
-        if ip and self.win.cfg.remember_ip and not self.ed_ip.text():
-            self.ed_ip.setText(ip)
+        """启动时恢复 IP 历史下拉，并默认填入最近用过的 IP（仅开启记住 IP 时）。"""
+        self._reload_ip_history()
+        if ip and self.win.cfg.remember_ip and not self.ed_ip.currentText().strip():
+            self.ed_ip.setCurrentText(ip)
+
+    # ---------- IP 历史下拉 ----------
+    def _reload_ip_history(self, keep: str = "") -> None:
+        """重建 IP 下拉历史（未开启「记住 IP」时列表为空，输入框文字保留）。"""
+        cur = keep or self.ed_ip.currentText().strip()
+        self.ed_ip.blockSignals(True)
+        self.ed_ip.clear()          # 清空历史项（连带编辑框文字）
+        if self.win.cfg.remember_ip:
+            for ip in self.win.cfg.wireless_ips:
+                self.ed_ip.addItem(ip)
+        if cur:
+            self.ed_ip.setCurrentText(cur)
+        self.ed_ip.blockSignals(False)
+
+    def _remember_ip_value(self, ip: str) -> None:
+        """把用过的 IP 记入历史：仅「记住 IP」开启时生效，最近在前、去重、最多 20 个。"""
+        ip = (ip or "").strip()
+        if not ip:
+            return
+        cfg = self.win.cfg
+        cfg.remember_ip = self._remember_ok()
+        if not cfg.remember_ip:
+            return
+        ips = [x for x in cfg.wireless_ips if x and x != ip]
+        ips.insert(0, ip)
+        cfg.wireless_ips = ips[:MAX_REMEMBERED_IPS]
+        cfg.last_wireless_ip = cfg.wireless_ips[0]
+        self.win.save_config()
+        self._reload_ip_history(keep=ip)
+
+    def sync_remember(self, on: bool) -> None:
+        """安全页切换「记住 IP」后同步本页复选框与下拉历史（不重复保存）。"""
+        self.cb_remember.blockSignals(True)
+        self.cb_remember.setChecked(on)
+        self.cb_remember.blockSignals(False)
+        self._reload_ip_history()
 
     # ---------- 隐私 ----------
     def _remember_ok(self) -> bool:
         return self.cb_remember.isChecked()
 
     def _save_ip(self, ip: str) -> None:
+        """记录本次 IP（开启记住 IP 才记入历史）。"""
         self.win.cfg.remember_ip = self._remember_ok()
-        self.win.cfg.last_wireless_ip = ip if self._remember_ok() else ""
-        self.win.save_config()
+        if self._remember_ok():
+            self._remember_ip_value(ip)
+        else:
+            self.win.cfg.wireless_ips = []
+            self.win.cfg.last_wireless_ip = ""
+            self.win.save_config()
 
     def _on_remember_toggled(self, on: bool) -> None:
-        self.win.cfg.remember_ip = on
+        cfg = self.win.cfg
+        cfg.remember_ip = on
         if not on:
-            self.win.cfg.last_wireless_ip = ""
+            cfg.wireless_ips = []
+            cfg.last_wireless_ip = ""
         self.win.save_config()
-        self._log("已开启「记住手机 IP」" if on
-                  else "已关闭「记住手机 IP」：地址不再写入硬盘，下次启动不会自动填入")
+        self._reload_ip_history()   # 关：下拉历史清空但保留正在输入的文字
+        self._log("已开启「记住手机 IP」：连过的 IP 会记入下拉列表" if on
+                  else "已关闭「记住手机 IP」：地址历史已清空，不再写入硬盘")
+
+    def note_connected_wireless(self, devices) -> None:
+        """把当前在线的无线设备（ip:port）也补记进 IP 历史（仅「记住 IP」开启时）。"""
+        cfg = self.win.cfg
+        if not cfg.remember_ip:
+            return
+        ips: list[str] = []
+        for d in devices:
+            serial = str(getattr(d, "serial", "") or "")
+            if not getattr(d, "online", False) or ":" not in serial:
+                continue
+            ip = serial.split(":", 1)[0].strip()
+            if ip and ip not in ips:
+                ips.append(ip)
+        if not ips:
+            return
+        hist = list(cfg.wireless_ips)
+        added = False
+        for ip in ips:
+            if ip not in hist:
+                hist.append(ip)
+                added = True
+        if not added:
+            return
+        cfg.wireless_ips = hist[:MAX_REMEMBERED_IPS]
+        cfg.last_wireless_ip = cfg.wireless_ips[0] if cfg.wireless_ips else ""
+        self.win.save_config()
+        self._reload_ip_history()
+
+    def clear_saved_ips(self) -> None:
+        """清空已保存的全部 IP 历史与输入框（无线页 / 安全页共用）。"""
+        cfg = self.win.cfg
+        cfg.wireless_ips = []
+        cfg.last_wireless_ip = ""
+        self.win.save_config()
+        self.ed_ip.clear()
 
     def _clear_ip(self) -> None:
-        self.ed_ip.clear()
-        self.win.cfg.last_wireless_ip = ""
-        self.win.save_config()
-        self._log("已清除保存的手机 IP")
+        self.clear_saved_ips()
+        self._log("已清除保存的手机 IP 历史")
 
     def _log(self, text: str) -> None:
         self._append(text)
@@ -321,7 +411,7 @@ class WirelessPage(QWidget):
         connect = [t for t in targets if t.get("kind") == "connect"]
         pairing = [t for t in targets if t.get("kind") == "pairing"]
         if ip:
-            self.ed_ip.setText(ip)
+            self.ed_ip.setCurrentText(ip)
         if connect:
             self.ed_port.setText(connect[0]["port"])
         if pairing:
@@ -467,12 +557,13 @@ class WirelessPage(QWidget):
         self.lbl_wifi.setText(message)
         if ok:
             ip = message.split("已连上 ")[-1].split(":")[0]
-            self.ed_ip.setText(ip)
+            self.ed_ip.setCurrentText(ip)
+            self._remember_ip_value(ip)     # 「记住 IP」开启时记入历史
             self.refreshRequested.emit()
 
     def _pair(self) -> None:
         """用配对端口 + 配对码完成首次配对。"""
-        ip = self.ed_ip.text().strip()
+        ip = self.ed_ip.currentText().strip()
         port = self.ed_pair_port.text().strip()
         code = self.ed_code.text().strip()
         if not ip:
@@ -493,13 +584,13 @@ class WirelessPage(QWidget):
 
     def _connect(self) -> None:
         """连接指定 IP:端口，成功后刷新设备列表。"""
-        ip = self.ed_ip.text().strip()
+        ip = self.ed_ip.currentText().strip()
         port = self.ed_port.text().strip() or "5555"
         if not ip:
             self._log("请先填手机 IP（可点「自动发现」）。")
             return
         adb = self.win.adb
-        remember = self._remember_ok()
+        self._save_ip(ip)              # 主线程记入历史 / 刷新下拉
         self.lbl_step.setText(f"正在连接 {ip}:{port} …")
 
         def job():
@@ -512,9 +603,6 @@ class WirelessPage(QWidget):
                           result=str(res).strip()[:120])
             finally:
                 self.refreshRequested.emit()   # 等 connect 真正结束再刷新，列表立刻出现
-            self.win.cfg.remember_ip = remember
-            self.win.cfg.last_wireless_ip = ip if remember else ""
-            self.win.save_config()
             return res
 
         self._bg(job, "连接结果：")
@@ -552,9 +640,8 @@ class WirelessPage(QWidget):
                 ip = adb.device_ip(serial)
                 if ip:
                     self.ipDiscovered.emit(ip)
-                    self.win.cfg.remember_ip = remember
-                    self.win.cfg.last_wireless_ip = ip if remember else ""
-                    self.win.save_config()
+                    if remember:
+                        self.ipRemembered.emit(ip)   # 信号回主线程记入历史下拉
                     out.append(f"手机 IP：{ip}")
                     out.append(adb.connect(ip, 5555).strip())
                 else:

@@ -355,6 +355,7 @@ class MainWindow(QMainWindow):
         keep = self.pages_mirror.checked_serials()
         self.pages_mirror.set_devices(devices, keep)
         self.pages_wireless.set_usb_devices(devices)
+        self.pages_wireless.note_connected_wireless(devices)   # 已连无线 IP 补记入历史下拉
         online = sum(1 for d in devices if d.online)
         running = sum(1 for v in self.sessions.running_map().values() if v)
         self.statusBar().showMessage(f"在线设备 {online} 台 · 投屏中 {running} 台")
