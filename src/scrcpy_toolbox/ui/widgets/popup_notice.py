@@ -19,30 +19,30 @@ from PySide6.QtWidgets import (
 
 _QSS = """
 QFrame#noticeCard {
-    background: #1B2130;
-    border: 1px solid #2E3648;
-    border-radius: 12px;
+    background: #FFFFFF;
+    border: 1px solid #DFE2E8;
+    border-radius: 14px;
 }
 QLabel#noticeBadge {
     background: #DE5578;
     color: #FFFFFF;
-    border-radius: 9px;
-    font-size: 17px;
+    border-radius: 11px;
+    font-size: 20px;
     font-weight: 700;
 }
-QLabel#noticeAppText { color: #FF8BAA; font-size: 11px; font-weight: 600; }
-QLabel#noticeTitle { color: #F6F6F4; font-size: 13px; font-weight: 600; }
-QLabel#noticeText { color: #C9CDD8; font-size: 12px; }
-QLabel#noticeTime { color: #8F96A8; font-size: 11px; }
+QLabel#noticeAppText { color: #000000; font-size: 13px; font-weight: 700; }
+QLabel#noticeTitle { color: #000000; font-size: 15px; font-weight: 700; }
+QLabel#noticeText { color: #000000; font-size: 14px; font-weight: 700; }
+QLabel#noticeTime { color: #000000; font-size: 13px; font-weight: 600; }
 QPushButton#noticeClose {
-    color: #8F96A8;
+    color: #000000;
     background: transparent;
     border: none;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 16px;
+    font-weight: 700;
     padding: 0;
 }
-QPushButton#noticeClose:hover { color: #FFFFFF; }
+QPushButton#noticeClose:hover { background: #F0F0F3; color: #000000; border-radius: 4px; }
 """
 
 
@@ -62,10 +62,10 @@ class NoticeCard(QWidget):
     clicked = Signal()
     dismissed = Signal()
 
-    INNER_WIDTH = 320      # 卡片主体宽度
-    SIDE = 12              # 阴影透明边距
-    TOP = 8
-    BOTTOM = 14
+    INNER_WIDTH = 384      # 卡片主体宽度（320 × 1.2）
+    SIDE = 14              # 阴影透明边距
+    TOP = 10
+    BOTTOM = 16
     POPUP_MS = 7000        # 悬停外自动消失时间
 
     def __init__(self, app: str, title: str, text: str) -> None:
@@ -102,27 +102,27 @@ class NoticeCard(QWidget):
         outer.addWidget(self.card)
 
         lay = QHBoxLayout(self.card)
-        lay.setContentsMargins(12, 10, 9, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(14, 12, 11, 14)
+        lay.setSpacing(12)
 
         badge = QLabel(_badge_text(app))
         badge.setObjectName("noticeBadge")
-        badge.setFixedSize(40, 40)
+        badge.setFixedSize(48, 48)
         badge.setAlignment(Qt.AlignCenter)
         lay.addWidget(badge, 0, Qt.AlignTop)
 
         col = QVBoxLayout()
-        col.setSpacing(2)
+        col.setSpacing(3)
 
         head = QHBoxLayout()
-        head.setSpacing(6)
+        head.setSpacing(8)
         lbl_app = QLabel(app)
         lbl_app.setObjectName("noticeAppText")
         lbl_time = QLabel(time.strftime("%H:%M"))
         lbl_time.setObjectName("noticeTime")
         btn_close = QPushButton("×")
         btn_close.setObjectName("noticeClose")
-        btn_close.setFixedSize(18, 18)
+        btn_close.setFixedSize(22, 22)
         btn_close.setCursor(Qt.PointingHandCursor)
         btn_close.setToolTip("关闭")
         btn_close.clicked.connect(self.close_animated)
