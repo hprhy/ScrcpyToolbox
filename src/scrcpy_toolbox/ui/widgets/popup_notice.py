@@ -30,16 +30,17 @@ QLabel#noticeBadge {
     font-size: 20px;
     font-weight: 700;
 }
-QLabel#noticeAppText { color: #000000; font-size: 13px; font-weight: 700; }
-QLabel#noticeTitle { color: #000000; font-size: 15px; font-weight: 700; }
-QLabel#noticeText { color: #000000; font-size: 14px; font-weight: 700; }
-QLabel#noticeTime { color: #000000; font-size: 13px; font-weight: 600; }
+/* 主次：消息正文最大加粗；应用名 / 发送人 / 时间缩小、不加粗 */
+QLabel#noticeAppText { color: #000000; font-size: 12px; font-weight: 500; }
+QLabel#noticeTitle { color: #000000; font-size: 13px; font-weight: 500; }
+QLabel#noticeText { color: #000000; font-size: 16px; font-weight: 700; }
+QLabel#noticeTime { color: #000000; font-size: 12px; font-weight: 400; }
 QPushButton#noticeClose {
     color: #000000;
     background: transparent;
     border: none;
-    font-size: 16px;
-    font-weight: 700;
+    font-size: 15px;
+    font-weight: 400;
     padding: 0;
 }
 QPushButton#noticeClose:hover { background: #F0F0F3; color: #000000; border-radius: 4px; }
