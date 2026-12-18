@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-APP_VERSION = "1.7.2"
+APP_VERSION = "1.7.3"
 
 # 内核探测候选（按顺序尝试）
 KERNEL_CANDIDATES: list[str] = [
@@ -87,6 +87,10 @@ SHORTCUT_HELP = """\
 """
 
 CHANGELOG = r"""\
+●1.7.3 摄像头镜像精简镜头选项
+- 镜头下拉框只保留「后置主摄」和「前置」两项；去掉广角/长焦、自动项与逐个摄像头列表
+- 旧配置若选的是广角/长焦，加载时自动回落到「后置主摄」
+
 ●1.7.2 新增接打电话功能
 - 投屏页电池卡片下方新增「通话」行：显示状态（空闲 / 来电号码 / 通话中）
 - 接听、挂断按钮（KEYCODE_CALL / KEYCODE_ENDCALL）；号码输入框 + 拨打按钮（直接拨出）

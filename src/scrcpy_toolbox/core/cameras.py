@@ -21,6 +21,9 @@ _CAM_RE = re.compile(
 PRESET_ORDER = [("wide", "后置广角"), ("main", "后置主摄"),
                 ("tele", "后置长焦"), ("front", "前置")]
 
+# 工具页镜头下拉只展示的两项：后置主摄、前置
+MENU_PRESET_ORDER = [("main", "后置主摄"), ("front", "前置")]
+
 # 已知机型：型号/代号 → 预设对应的 camera-id（来自机型摄像头参数与实测列表顺序）
 KNOWN_PROFILES: dict[str, dict[str, int]] = {
     # 小米14（houji，23127PN0CC）：0=主摄(23mm) 2=超广角(14mm) 3=长焦(75mm) 1=前置

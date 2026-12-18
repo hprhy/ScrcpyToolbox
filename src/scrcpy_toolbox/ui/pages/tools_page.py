@@ -219,7 +219,7 @@ class ToolsPage(QWidget):
         self._on_cam_changed()
 
     def _rebuild_combo(self) -> None:
-        """按「广角/主摄/长焦/前置 → 自动 → 全部摄像头」重建下拉框。"""
+        """镜头下拉只保留「后置主摄」和「前置」两项（自动/其余摄像头不再列出）。"""
         self._loading = True
         cur = self.cmb_cam.currentData()
         if cur is None and self._want_camera_id:
@@ -227,21 +227,12 @@ class ToolsPage(QWidget):
         self.cmb_cam.clear()
         by_id = {c.id: c for c in self._cams}
 
-        for key, label in cams_mod.PRESET_ORDER:
+        for key, label in cams_mod.MENU_PRESET_ORDER:
             cid = self._presets.get(key)
             if cid is not None and cid in by_id:
                 self.cmb_cam.addItem(f"{label}　(id={cid})", ("preset", key))
             else:
                 self.cmb_cam.addItem(f"{label}　(未检测到)", ("preset", key))
-
-        self.cmb_cam.insertSeparator(self.cmb_cam.count())
-        self.cmb_cam.addItem("自动（默认后置）", ("auto", "back"))
-        self.cmb_cam.addItem("自动（默认前置）", ("auto", "front"))
-
-        if self._cams:
-            self.cmb_cam.insertSeparator(self.cmb_cam.count())
-            for c in sorted(self._cams, key=lambda x: (x.facing != "back", x.id)):
-                self.cmb_cam.addItem(c.label, ("id", str(c.id)))
 
         idx = -1
         if cur is not None:
@@ -271,12 +262,12 @@ class ToolsPage(QWidget):
             cam = next((c for c in self._cams if str(c.id) == str(cid)), None)
             extra = f"　{cam.size_text}" if cam else ""
             self.lbl_cam_detail.setText(
-                f"{label} → camera-id={cid}{extra}。若黑屏或画面不对：小米等机型可能限制"
-                "第三方读取长焦，可改选「后置主摄」并把「变焦」填 3.2。")
+                f"{label} → camera-id={cid}{extra}。若黑屏或画面不对：可改选「前置」，"
+                "或确认相机没有被其它应用占用。")
         else:
             self.lbl_cam_detail.setText(
-                f"{label} → 使用 --camera-facing={facing}。想看广角/主摄/长焦切换，"
-                "请等摄像头列表读取完成后再选。")
+                f"{label} → 使用 --camera-facing={facing}。"
+                "请等摄像头列表读取完成后再选「后置主摄」或「前置」。")
 
     def _choice(self) -> tuple[str, str, str]:
         """取下拉框里 data 对应的值，没有就返回默认值。"""
