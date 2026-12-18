@@ -117,7 +117,6 @@ class MainWindow(QMainWindow):
         self._start_watcher()
         self.pages_tools.load_from(self.cfg.mirror)
         self.pages_wireless.set_last_ip(self.cfg.last_wireless_ip)
-        QTimer.singleShot(300, self._update_preview)
 
     # ---------------- 界面 ----------------
     def _build_ui(self) -> None:
@@ -201,11 +200,6 @@ class MainWindow(QMainWindow):
         self.pages_mirror.launchRequested.connect(self._launch)
         self.pages_mirror.stopRequested.connect(self._stop_all)
         self.pages_tools.cameraLaunchRequested.connect(self._launch_camera)
-        for w in (self.pages_mirror, self.pages_tools):
-            for cb in (w.findChildren(type(self.pages_mirror.cb_top))):
-                cb.toggled.connect(lambda _c: self._update_preview())
-        self.pages_mirror.cb_vd.toggled.connect(lambda _c: self._update_preview())
-        self.pages_mirror.cmb_vd_size.currentTextChanged.connect(lambda _t: self._update_preview())
         self.sessions.started.connect(self._on_session_started)
         self.sessions.exited.connect(self._on_session_exited)
         self.sessions.failed.connect(self._on_session_failed)
@@ -361,7 +355,6 @@ class MainWindow(QMainWindow):
         online = sum(1 for d in devices if d.online)
         running = sum(1 for v in self.sessions.running_map().values() if v)
         self.statusBar().showMessage(f"在线设备 {online} 台 · 投屏中 {running} 台")
-        self._update_preview()
 
     def request_refresh(self) -> None:
         """请求刷新设备列表（带防抖，避免频繁触发）。"""
@@ -374,17 +367,6 @@ class MainWindow(QMainWindow):
         o = self.pages_mirror.collect_options()
         o = self.pages_settings.apply_to(o)   # 比特率/缓冲/渲染统一由设置页维护
         return self.pages_tools.apply_to(o)
-
-    def _update_preview(self) -> None:
-        """刷新「等效命令」预览文本。"""
-        try:
-            o = self.mirror_options()
-            serial = self.current_serial() or "<设备序列号>"
-            ctx = RunContext(serial=serial)
-            args = build_args(o, serial, ctx)
-            self.pages_tools.set_command_preview(explain(self.kernel_dir / "scrcpy.exe", args))
-        except Exception:
-            pass
 
     def current_serial(self) -> str:
         """当前选中的设备序列号（优先勾选列表）。"""
@@ -581,7 +563,6 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"[{serial}] 已启动 (pid={pid})")
         if self.mirror_options().float_toolbar:
             self._ensure_float_bar(serial, pid)
-        QTimer.singleShot(600, self._update_preview)
 
     def _ensure_float_bar(self, serial: str, pid: int = 0) -> None:
         """为指定设备准备浮动工具条（没有就新建）。"""

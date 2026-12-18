@@ -295,7 +295,7 @@ class MirrorPage(QWidget):
         cb.setSpacing(6)
         self.lbl_call_state = QLabel("通话：空闲")
         self.lbl_call_state.setObjectName("hint")
-        self.lbl_call_state.setFixedWidth(150)
+        self.lbl_call_state.setFixedWidth(190)
         cb.addWidget(self.lbl_call_state)
         self.btn_answer = QPushButton("接听")
         self.btn_answer.setObjectName("callAnswer")
@@ -418,22 +418,27 @@ class MirrorPage(QWidget):
 
         def job() -> None:
             try:
-                st, num = adb.call_state(serial)
-                self.callInfo.emit(st, num)
+                st, disp = adb.call_state(serial)
             except Exception:
-                pass
+                return          # 失败保持上次显示，别误写成「空闲」
+            self.callInfo.emit(st, disp)
 
         import threading
         threading.Thread(target=job, daemon=True).start()
 
-    def _apply_call_state(self, state: int, number: str) -> None:
-        """显示通话状态：空闲 / 来电 138… / 通话中。"""
+    def _apply_call_state(self, state: int, display: str) -> None:
+        """显示通话状态与联系人名/手机号（受标签宽度限制，过长省略并悬停看全）。"""
+        display = (display or "").strip()
         if state == 1:
-            self.lbl_call_state.setText(f"来电：{number or '未知号码'}")
+            full = f"来电：{display or '未知号码'}"
         elif state == 2:
-            self.lbl_call_state.setText("通话中")
+            full = f"通话中：{display}" if display else "通话中"
         else:
-            self.lbl_call_state.setText("通话：空闲")
+            full = "通话：空闲"
+        width = max(self.lbl_call_state.width() - 2, 60)
+        fm = self.lbl_call_state.fontMetrics()
+        self.lbl_call_state.setText(fm.elidedText(full, Qt.ElideRight, width))
+        self.lbl_call_state.setToolTip(full if state else "")
 
     def _answer_call(self) -> None:
         """接听来电。"""
@@ -657,10 +662,6 @@ class MirrorPage(QWidget):
         win = getattr(self, "win", None)
         if win is None:            # 单独使用本页（测试/预览）时不做任何跨页面操作
             return
-        try:
-            win._update_preview()
-        except Exception:
-            pass
         try:
             running = any(v for v in win.sessions.running_map().values())
         except Exception:

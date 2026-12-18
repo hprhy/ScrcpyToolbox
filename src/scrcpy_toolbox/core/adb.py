@@ -428,22 +428,130 @@ class AdbClient:
         return "state=PLAYING(3)" in (out or "")
 
     def call_state(self, serial: str) -> tuple[int, str]:
-        """读通话状态：(0 空闲 / 1 响铃来电 / 2 通话中, 来电号码)。
+        """读通话状态：(0 空闲 / 1 响铃来电 / 2 通话中, 显示文本)。
 
-        来源 dumpsys telephony.registry 的 mCallState / mCallIncomingNumber。
+        双卡机必须遍历所有 Phone Id 块取最大状态——只读第一个块的话，
+        卡 2 来电/通话会一直显示「空闲」。号码/备注从通话界面通知
+        （com.android.incallui，含联系人名 + 号码+归属地）取，取不到退回来电号码。
+        """
+        import re
+        out = self.shell(
+            serial,
+            "dumpsys telephony.registry | grep -E "
+            "'Phone Id=|mCallState=|mCallIncomingNumber='",
+            timeout=10)
+        blocks: list[dict] = []
+        for raw in (out or "").splitlines():
+            s = raw.strip()
+            if s.startswith("Phone Id="):
+                blocks.append({"state": 0, "num": ""})
+                continue
+            if not blocks:
+                continue
+            m = re.match(r"mCallState=(\d+)", s)
+            if m:
+                blocks[-1]["state"] = int(m.group(1))
+            elif s.startswith("mCallIncomingNumber="):
+                blocks[-1]["num"] = s.split("=", 1)[1].strip()
+        states = [b["state"] for b in blocks]
+        state = max(states) if states else 0
+        if state <= 0:
+            return (0, "")
+        incoming = next((b["num"] for b in blocks if b["state"] > 0 and b["num"]), "")
+
+        name, number = self._call_identity(serial)
+        if not number:
+            number = incoming
+        if not name and number:
+            name = self._contact_name(serial, number)
+        parts: list[str] = []
+        for item in (name, number):
+            if item and item not in parts:
+                parts.append(item)
+        return (state, " ".join(parts))
+
+    @staticmethod
+    def _paren_value(raw: str) -> str:
+        """把 dumpsys 里的 `String (xxx)` 还原成 xxx；null 返回空。"""
+        raw = raw.strip()
+        if not raw or raw == "null":
+            return ""
+        i = raw.find("(")
+        if i < 0:
+            return raw
+        val = raw[i + 1:]
+        if val.endswith(")"):
+            val = val[:-1]
+        return val.strip()
+
+    def _call_identity(self, serial: str) -> tuple[str, str]:
+        """从通话界面通知（com.android.incallui）读联系人名与手机号码。
+
+        实测（小米 Android 17）通知里会同时有「通话录音」提示（标题=电话、
+        正文=正在通话录音）和真正的通话通知（标题=联系人名/备注、正文=号码+归属地）。
+        要跳过录音提示，优先取带号码的那条。
         """
         import re
         try:
-            out = self.shell(serial, "dumpsys telephony.registry", timeout=10)
+            out = self.shell(
+                serial,
+                "dumpsys notification --noredact | grep -A 40 'pkg=com.android.incallui' "
+                "| grep -E 'android\\.(title|text)=' | head -12",
+                timeout=10)
         except Exception:
-            return (0, "")
-        m = re.search(r"mCallState=(\d)", out or "")
-        state = int(m.group(1)) if m else 0
-        num = ""
-        n = re.search(r"mCallIncomingNumber=(\S*)", out or "")
-        if n:
-            num = n.group(1).strip()
-        return (state, num)
+            return ("", "")
+        pairs: list[tuple[str, str]] = []
+        title = ""
+        for raw in (out or "").splitlines():
+            s = raw.strip()
+            m = re.match(r"android\.title=(.*)$", s)
+            if m:
+                title = self._paren_value(m.group(1))
+                continue
+            m = re.match(r"android\.text=(.*)$", s)
+            if m:
+                pairs.append((title, self._paren_value(m.group(1))))
+                title = ""
+
+        name = number = ""
+        for t, text in pairs:
+            if "录音" in text or t in ("电话", "通话录音"):
+                continue          # 通话录音提示，不是通话对象
+            mt = re.search(r"\+?\d[\d -]{5,}\d", text or "")
+            num = re.sub(r"[^\d+]", "", mt.group(0)) if mt else ""
+            t_strip = (t or "").strip()
+            title_num = bool(re.fullmatch(r"[+\d][\d +-]{5,}", t_strip))
+            nm = "" if title_num else t_strip
+            if not num and title_num:
+                num = re.sub(r"[^\d+]", "", t_strip)
+            if num and not number:
+                name = nm or name
+                number = num
+            if not name and nm:
+                name = nm
+            if number and name:
+                break
+        return (name, number)
+
+    def _contact_name(self, serial: str, number: str) -> str:
+        """按号码查通讯录显示名（含备注名）；查不到返回空。"""
+        import re
+        digits = re.sub(r"\D", "", number or "")
+        if len(digits) < 5:
+            return ""
+        try:
+            out = self.shell(
+                serial,
+                f"content query --uri content://com.android.contacts/phone_lookup/{digits}"
+                " --projection display_name",
+                timeout=10)
+        except Exception:
+            return ""
+        m = re.search(r"display_name=([^,]*)", out or "")
+        if not m:
+            return ""
+        name = m.group(1).strip()
+        return "" if name in ("", "NULL", "null") else name
 
     def dial_number(self, serial: str, number: str) -> None:
         """拨号：直接调起系统通话界面拨出（shell 已具备 CALL_PHONE 权限）。"""

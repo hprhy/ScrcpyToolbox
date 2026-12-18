@@ -7,8 +7,8 @@ import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ...core import cameras as cams_mod
@@ -202,17 +202,6 @@ class ToolsPage(QWidget):
         self.ed_start_app.setPlaceholderText("可留空，例如 com.tencent.mm")
         row4.addWidget(self.ed_start_app, 1)
         a.addLayout(row4)
-        row5 = QHBoxLayout()
-        row5.addWidget(QLabel("当前等效命令行"))
-        self.btn_copy = QPushButton("复制")
-        self.btn_copy.clicked.connect(self._copy_cmd)
-        row5.addStretch(1)
-        row5.addWidget(self.btn_copy)
-        a.addLayout(row5)
-        self.txt_cmd = QPlainTextEdit()
-        self.txt_cmd.setReadOnly(True)
-        self.txt_cmd.setFixedHeight(62)
-        a.addWidget(self.txt_cmd)
         root.addWidget(gb_adv)
         root.addStretch(1)
         self._rebuild_combo()
@@ -500,10 +489,6 @@ class ToolsPage(QWidget):
         o.start_app = self.ed_start_app.text().strip()
         return o
 
-    def set_command_preview(self, text: str) -> None:
-        """显示「等效命令」文本。"""
-        self.txt_cmd.setPlainText(text)
-
     # ---------------- 动作 ----------------
     def _start_camera(self) -> None:
         """用当前相机参数启动一次摄像头镜像。"""
@@ -552,7 +537,3 @@ class ToolsPage(QWidget):
 
         threading.Thread(target=job, daemon=True).start()
         self.win.notify.emit(f"正在发送 {len(paths)} 个文件…")
-
-    def _copy_cmd(self) -> None:
-        QApplication.clipboard().setText(self.txt_cmd.toPlainText())
-        self.win.notify.emit("命令行已复制")
