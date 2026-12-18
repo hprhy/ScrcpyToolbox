@@ -158,16 +158,17 @@ class ToolsPage(QWidget):
         f.addLayout(row2)
         root.addWidget(gb_file)
 
-        # ---- 消息推送（微信 / QQ） ----
-        gb_push = QGroupBox("消息推送（微信 / QQ → 电脑）")
+        # ---- 消息推送（全部应用通知） ----
+        gb_push = QGroupBox("消息推送（手机通知 → 电脑）")
         p = QVBoxLayout(gb_push)
         p.setContentsMargins(10, 6, 10, 8)
         p.setSpacing(5)
         row_push = QHBoxLayout()
-        self.cb_notify = QCheckBox("开启微信 / QQ 消息推送到电脑")
+        self.cb_notify = QCheckBox("开启手机通知推送到电脑（全部应用）")
         self.cb_notify.setToolTip(
-            "电脑每 2 秒读一次手机通知；收到新的微信 / QQ 消息时在屏幕右下角弹通知。"
-            "仅通过 adb 读取，无需在手机装 App。")
+            "电脑每 2 秒读一次手机通知栏：任何 App 来了新通知，都在屏幕右下角弹卡片。\n"
+            "原理是读手机自己弹出的通知，所以：想少收某个 App，在手机「设置 → 通知管理」里\n"
+            "关掉它（或关掉对应通知渠道）即可；App 正在前台时不产生通知，也就不会推送。")
         self.cb_notify.toggled.connect(self._on_notify_toggled)
         row_push.addWidget(self.cb_notify)
         row_push.addStretch(1)
@@ -448,7 +449,7 @@ class ToolsPage(QWidget):
     def _push_running_text(self, serial: str) -> str:
         """运行中的状态文案。"""
         return (f"正在监听 {serial}：每 {self.PUSH_INTERVAL:g} 秒检查一次，"
-                "微信 / QQ 新消息弹右下角通知（消息内容不写日志）")
+                "所有应用的新通知都会弹右下角卡片；手机上关掉某 App 通知就不再推送")
 
     def _test_push(self) -> None:
         """弹一张示例通知卡片，验证桌面通知是否可用。"""
